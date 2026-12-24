@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Go-Go Maps</title><meta name="theme-color" content="#0a0e30">
+<link rel="stylesheet" href="lib/maplibre-gl.css">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--navy:#0a0e30;--orange:#ff6b3d;--card:#ffd9c7}
+*{box-sizing:border-box}html,body{margin:0;height:100%;font:16px/1.5 "DM Sans",system-ui,sans-serif;color:var(--navy)}
+button,input{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid var(--navy);outline-offset:2px}
+#map{position:absolute;inset:0;background:#e8ecef}
+#panel{position:absolute;z-index:2;top:12px;left:12px;bottom:12px;width:300px;background:var(--orange);border-radius:14px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 6px 24px #0a0e3040}
+#panel header{padding:16px 16px 10px}
+h1{font:400 25px/1.12 "Archivo Black",sans-serif;margin:0 0 12px}
+.tabs{display:flex;gap:6px;margin-bottom:10px}
+.tabs button{flex:1;min-height:40px;border:2px solid var(--navy);background:none;border-radius:8px;font-weight:700;font-size:14px}
+.tabs button[aria-pressed=true]{background:var(--navy);color:#fff}
+#q{width:100%;height:42px;border:0;border-radius:8px;padding:0 12px;background:#fff}
+#list{list-style:none;margin:0;padding:0 16px 12px;overflow:auto;flex:1}
+#list button{display:flex;gap:10px;align-items:center;width:100%;min-height:44px;background:none;border:0;border-bottom:1px solid #ffffff90;text-align:left;font-weight:700;padding:6px 2px}
+#list button:hover,#list .on{background:#ffffff40}
+#list svg{width:18px;flex:none}
+#none{padding:12px 16px}
+.pin{width:32px;height:42px;padding:0;border:0;background:none}.pin svg{width:100%;height:100%;display:block;filter:drop-shadow(0 2px 2px #0005);transform-origin:50% 100%;transition:transform .15s}
+.pin:hover svg,.pin.on svg{transform:scale(1.25)}.pin.on{z-index:3}
+.maplibregl-popup{z-index:4}.maplibregl-popup-content{padding:0;border-radius:14px;overflow:hidden;background:var(--card);box-shadow:0 8px 30px #0a0e3055}
+.maplibregl-popup-anchor-bottom .maplibregl-popup-tip{border-top-color:var(--card)}
+.card{position:relative;font:15px/1.5 "DM Sans",system-ui,sans-serif;color:var(--navy);max-height:min(440px,60vh);overflow:auto}
+.shot{position:relative;height:180px;background:var(--navy)}.shot img{width:100%;height:100%;object-fit:contain;display:block}
+.shot button{position:absolute;top:50%;margin-top:-20px;width:40px;height:40px;border:0;border-radius:50%;background:#fffffff0;font-size:20px;line-height:1}
+.prev{left:8px}.next{right:8px}.count{position:absolute;right:8px;bottom:8px;background:var(--navy);color:#fff;border-radius:6px;padding:2px 8px;font-size:13px}
+.body{padding:14px 16px 16px}.body h2{font:400 19px/1.2 "Archivo Black",sans-serif;margin:0 34px 4px 0}
+.body a{color:inherit;font-weight:700;font-size:14px}.body p{margin:10px 0 0;white-space:pre-line}
+.x{position:sticky;float:right;top:8px;margin:8px 8px -48px 0;z-index:2;width:40px;height:40px;border:0;border-radius:50%;background:#fffffff0;font-size:22px;line-height:1}
+#sheet{display:none}#toggle{display:none}
+@media(max-width:700px){
+ #panel{top:auto;left:0;right:0;bottom:0;width:auto;max-height:62%;border-radius:16px 16px 0 0}
+ h1{font-size:20px;margin-right:84px}#toggle{display:block;position:absolute;right:12px;top:12px;min-height:40px;border:0;border-radius:8px;background:var(--navy);color:#fff;padding:0 14px;font-weight:700}
+ #panel.shut #list,#panel.shut #q,#panel.shut #none{display:none}
+ #sheet.open{display:block;position:absolute;z-index:5;left:0;right:0;bottom:0;background:var(--card);border-radius:16px 16px 0 0;overflow:hidden;box-shadow:0 -6px 24px #0a0e3050}
+ #sheet .card{max-height:62vh}.maplibregl-ctrl-bottom-right,.maplibregl-ctrl-bottom-left{bottom:128px}}
+@media(prefers-reduced-motion:reduce){.pin svg{transition:none}}
+</style></head><body>
+<div id="map"></div>
+<aside id="panel" class="shut" aria-label="Venue list"><header><h1 id="title"></h1><button id="toggle" aria-expanded="false">List</button>
+<div class="tabs"><button data-map="history">History</button><button data-map="present">Present Day</button></div>
+<input id="q" type="search" placeholder="Find a venue or band" aria-label="Find a venue or band"></header><ul id="list"></ul><div id="none" hidden>No venue matches that.</div></aside>
+<div id="sheet"></div>
+<script src="lib/maplibre-gl.js"></script><script src="venues.js"></script>
+<script>
+/* Map tiles. If OpenFreeMap ever goes away, change this one line. Also try: positron, bright, dark */
+const STYLE = window.GOGO_STYLE || "https://tiles.openfreemap.org/styles/liberty";
+const ATLIST = "https://images.atlist.com/"; // stand-in until the photos folder is filled
+const ICON = {
+ music:'<path d="M9 17V6l9-2v11M9 17a2.5 2 0 1 1-5 0 2.5 2 0 0 1 5 0Zm9-2a2.5 2 0 1 1-5 0 2.5 2 0 0 1 5 0Z"/>',
+ food:'<path d="M3 10a9 6 0 0 1 18 0ZM3 14h18M4 17h16v1a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/>',
+ shirt:'<path d="m8 3-6 4 2 4 3-1v11h10V10l3 1 2-4-6-4a4 3 0 0 1-8 0Z"/>',
+ museum:'<path d="m3 9 9-6 9 6ZM5 9v9m5-9v9m4-9v9m5-9v9M3 20h18"/>',
+ park:'<path d="M12 21v-7m0 0a6 6 0 1 0-5-9 5 5 0 0 0 5 9Z"/>',
+ bar:'<path d="M4 4h16l-8 9Zm8 9v7m-4 0h8"/>'};
+const $=s=>document.querySelector(s), el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+const slug=s=>s.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
+const glyph=i=>`<g fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[i]||ICON.music}</g>`;
+const phone=matchMedia("(max-width:700px)");
+let which=new URLSearchParams(location.search).get("map"); if(!GOGO_MAPS[which]) which="history";
+if(self!==top) $(".tabs").style.display="none"; // the site menu already switches maps
+let items=[], popup=null, current=null;
+const map=new maplibregl.Map({container:"map",style:STYLE,center:[-77,38.89],zoom:10,cooperativeGestures:self!==top,attributionControl:{compact:true}});
+map.addControl(new maplibregl.NavigationControl({showCompass:false}),"bottom-right");
+map.addControl(new maplibregl.FullscreenControl({container:document.body}),"top-right");
+map.addControl(new maplibregl.GeolocateControl({}),"top-right");
+const local=f=>"photos/"+f.toLowerCase().replace(/\.jfif$/,".jpg");
+
+function card(v){
+ const c=el("div",{className:"card"}), x=el("button",{className:"x",textContent:"×",onclick:close}); x.setAttribute("aria-label","Close"); c.append(x);
+ if(v.photos.length){ let i=0; const img=el("img"), n=el("span",{className:"count"}), box=el("div",{className:"shot"},img);
+  const show=()=>{const f=v.photos[i]; img.alt=`${v.name}, photo ${i+1}`; img.onerror=()=>{img.onerror=null; img.src=ATLIST+f}; img.src=local(f); n.textContent=`${i+1} / ${v.photos.length}`};
+  const step=d=>()=>{i=(i+d+v.photos.length)%v.photos.length;show()};
+  if(v.photos.length>1){const p=el("button",{className:"prev",textContent:"‹",onclick:step(-1)}),q=el("button",{className:"next",textContent:"›",onclick:step(1)});p.setAttribute("aria-label","Previous photo");q.setAttribute("aria-label","Next photo");box.append(p,q,n)}
+  show(); c.append(box)}
+ const b=el("div",{className:"body"},el("h2",{textContent:v.name}),el("a",{textContent:v.address,target:"_blank",rel:"noopener",href:"https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(v.address)}));
+ if(v.text) b.append(el("p",{textContent:v.text})); c.append(b); return c}
+
+function close(){ if(popup){const p=popup;popup=null;p.remove()} $("#sheet").className=""; $("#sheet").textContent="";
+ if(current){current.pin.classList.remove("on");current.row.classList.remove("on");current=null}
+ history.replaceState(null,"",location.pathname+"?map="+which)}
+
+function open(it){ close(); current=it; it.pin.classList.add("on"); it.row.classList.add("on"); it.row.scrollIntoView({block:"nearest"});
+ const at=[it.v.lng,it.v.lat], z=Math.max(map.getZoom(),12.5);
+ if(phone.matches){ $("#panel").classList.add("shut"); $("#toggle").textContent="List"; $("#sheet").append(card(it.v)); $("#sheet").className="open"; map.easeTo({center:at,zoom:z,offset:[0,-innerHeight*.22]}) }
+ else { popup=new maplibregl.Popup({anchor:"bottom",offset:44,maxWidth:"320px",closeButton:false,closeOnClick:false}).setLngLat(at).setDOMContent(card(it.v)).addTo(map);
+  map.easeTo({center:at,zoom:z,offset:[150,Math.min(200,innerHeight*.27)]}) }
+ history.replaceState(null,"",location.pathname+"?map="+which+"#"+slug(it.v.name)) }
+
+function load(key){ close(); items.forEach(i=>i.marker.remove()); which=key; const d=GOGO_MAPS[key];
+ $("#title").textContent=d.title; $("#list").textContent=""; $("#q").value=""; $("#none").hidden=true; history.replaceState(null,"",location.pathname+"?map="+key+location.hash);
+ document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.map===key));
+ const [fill,ink]=key==="history"?["#ff6b3d","#0a0e30"]:["#0a0e30","#ff6b3d"];
+ items=d.venues.map(v=>{ const it={v};
+  it.pin=el("button",{className:"pin",innerHTML:`<svg viewBox="0 0 32 42"><path d="M16 40C10 31 2 24 2 15a14 14 0 0 1 28 0c0 9-8 16-14 25Z" fill="${fill}" stroke="${ink}" stroke-width="2.5"/><svg x="7" y="6" width="18" height="18" viewBox="0 0 24 24" stroke="${key==="history"?ink:"#fff"}">${glyph(v.icon)}</svg></svg>`,onclick:e=>{e.stopPropagation();open(it)}});
+  it.marker=new maplibregl.Marker({element:it.pin,anchor:"bottom"}).setLngLat([v.lng,v.lat]).addTo(map); it.pin.setAttribute("aria-label",v.name); it.pin.title=v.name;
+  it.row=el("button",{onclick:()=>open(it),innerHTML:`<svg viewBox="0 0 24 24" stroke="#0a0e30">${glyph(v.icon)}</svg>`}); it.row.append(v.name); it.li=el("li",{},it.row); $("#list").append(it.li); return it});
+ fit(); }
+function fit(){ // frame the core area; far-out venues stay reachable from the list
+ const mid=a=>a.sort((x,y)=>x-y)[a.length>>1], la=mid(items.map(i=>i.v.lat)), ln=mid(items.map(i=>i.v.lng)), b=new maplibregl.LngLatBounds();
+ items.filter(i=>Math.abs(i.v.lat-la)<.17&&Math.abs(i.v.lng-ln)<.22).forEach(i=>b.extend([i.v.lng,i.v.lat]));
+ map.fitBounds(b,{animate:false,padding:phone.matches?{top:60,bottom:170,left:30,right:30}:{top:70,bottom:50,left:345,right:70}}) }
+
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{location.hash&&history.replaceState(null,"",location.pathname+"?map="+b.dataset.map);load(b.dataset.map)});
+$("#toggle").onclick=()=>{const s=$("#panel").classList.toggle("shut");$("#toggle").textContent=s?"List":"Hide";$("#toggle").setAttribute("aria-expanded",!s)};
+$("#q").oninput=e=>{const q=e.target.value.trim().toLowerCase();let n=0;items.forEach(i=>{const ok=(i.v.name+" "+i.v.address+" "+i.v.text).toLowerCase().includes(q);i.li.hidden=!ok;i.pin.style.display=ok?"":"none";n+=ok});$("#none").hidden=n>0};
+addEventListener("keydown",e=>{if(e.key==="Escape")close()}); map.on("click",close);
+const want=location.hash.slice(1); load(which); if(want){const it=items.find(i=>slug(i.v.name)===want); if(it)open(it)}
+</script></body></html>
